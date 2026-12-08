@@ -114,12 +114,10 @@
 
             container.appendChild(toast);
             
-            // Trigger animation
             requestAnimationFrame(() => {
                 toast.classList.add('show');
             });
 
-            // Auto remove
             setTimeout(() => {
                 toast.classList.remove('show');
                 setTimeout(() => toast.remove(), 400);
@@ -147,7 +145,6 @@
                 btnConfirm.className = "flex-1 py-2.5 rounded-xl bg-slate-900 text-white font-medium hover:bg-slate-800 shadow-lg transition-colors";
             }
 
-            // Cleanup previous listeners
             const newBtnConfirm = btnConfirm.cloneNode(true);
             const newBtnCancel = btnCancel.cloneNode(true);
             btnConfirm.parentNode.replaceChild(newBtnConfirm, btnConfirm);
@@ -177,7 +174,6 @@
             modalTitle.innerText = title;
             modalMsg.innerHTML = htmlContent;
             
-            // Pengaturan styling area scroll
             const originalMsgClass = modalMsg.className;
             modalMsg.className = "text-sm text-left text-slate-600 mb-6 leading-relaxed max-h-[60vh] overflow-y-auto custom-scrollbar border-y border-slate-100 py-3";
             
@@ -299,6 +295,8 @@
                 simpanan_wajib_kredit: item.simpanan_wajib_kredit || 0,
                 simpanan_hari_raya: item.simpanan_hari_raya || 0,
                 simpanan_rekreasi: item.simpanan_rekreasi || 0,
+                bonus: item.bonus || 0,
+                shu: item.shu || 0,
                 pinjaman: item.pinjaman || 0,
                 angsuran_dibayar: item.angsuran_dibayar || 0,
                 last_updated: new Date().toISOString()
@@ -350,6 +348,8 @@
                 if (row['Simpanan Wajib Kredit'] !== undefined) payload.simpanan_wajib_kredit = parseFloat(row['Simpanan Wajib Kredit']);
                 if (row['Simpanan Hari Raya'] !== undefined) payload.simpanan_hari_raya = parseFloat(row['Simpanan Hari Raya']);
                 if (row['Simpanan Rekreasi'] !== undefined) payload.simpanan_rekreasi = parseFloat(row['Simpanan Rekreasi']);
+                if (row['Bonus'] !== undefined) payload.bonus = parseFloat(row['Bonus']);
+                if (row['SHU'] !== undefined) payload.shu = parseFloat(row['SHU']);
                 if (row['Pinjaman Pokok'] !== undefined) payload.pinjaman = parseFloat(row['Pinjaman Pokok']);
                 if (row['Angsuran Masuk'] !== undefined) payload.angsuran_dibayar = parseFloat(row['Angsuran Masuk']);
 
@@ -450,19 +450,16 @@
       onDataChanged(data, isBackground) {
         allMembers = data.filter(item => item.role === 'anggota');
         
-        // --- Sinkronisasi data currentUser realtime ---
         if (currentUser) {
             const updatedSelf = data.find(m => m.id === currentUser.id);
             if (updatedSelf) {
                 currentUser = { ...currentUser, ...updatedSelf };
             }
             
-            // Trigger Auto-Deactivate hanya jika yang login adalah Admin
             if (currentUser.role === 'admin') {
                 checkAndAutoDeactivateRetirees();
             }
         }
-        // ---------------------------------------------------------
 
         const formPages = ['admin', 'simulasi', 'ganti_password_anggota', 'edit_login_admin', 'pengaturan', 'admin_simulasi'];
         if (isBackground && formPages.includes(currentPage)) return;
@@ -547,7 +544,7 @@
         const parts = dob.split('-');
         if(parts.length !== 3) return null;
         const y = parseInt(parts[0]);
-        const m = parseInt(parts[1]) - 1; // 0-indexed month
+        const m = parseInt(parts[1]) - 1;
         const d = parseInt(parts[2]);
 
         const retirementDate = new Date(y + 60, m, d);
@@ -556,7 +553,6 @@
 
     function getUpcomingRetirees() {
         const today = new Date();
-        // Cek target bulan depan
         const nextMonthDate = new Date(today.getFullYear(), today.getMonth() + 1, 1);
         const targetMonth = nextMonthDate.getMonth();
         const targetYear = nextMonthDate.getFullYear();
@@ -578,7 +574,6 @@
         const toDeactivate = allMembers.filter(m => {
             if (m.status !== 'Aktif') return false;
             const rDate = getRetirementInfo(m.nomor_anggota);
-            // Nonaktifkan jika tanggal saat ini sudah melewati atau sama dengan tanggal pensiun (ulang tahun ke-60)
             return rDate && rDate <= today;
         });
 
@@ -591,7 +586,7 @@
             }
             if (updatedCount > 0) {
                 Notif.show(`${updatedCount} Anggota yang pensiun (60 tahun) otomatis dinonaktifkan.`, 'info');
-                await window.dataSdk._refresh(); // Refresh UI setelah non-aktif
+                await window.dataSdk._refresh();
             }
         }
         isAutoDeactivating = false;
@@ -635,7 +630,6 @@
              const tmtDiv = document.getElementById('inputTMT');
              if (tmtDiv) tmtDiv.classList.remove('hidden');
              
-             // Auto isi Tanggal Berakhir Kontrak
              if (nip.length >= 12) {
                  const nipYear = nip.substring(8, 12);
                  let tmtValue = '';
@@ -660,7 +654,6 @@
          hitungMaxTenor(); 
       }
       
-      // TRIGGER ADMIN NOTIFICATION CHECK AND RENDER CHARTS
       if (currentUser && currentUser.role === 'admin' && currentPage === 'beranda') {
           updateAdminDashboardAlerts();
           initAdminCharts();
@@ -668,10 +661,303 @@
 
       applyDynamicStyles(config);
     }
+
+    // --- HISTORI STATISTIK 1 TAHUN (12 BULAN) ---
+    function getLast12MonthsList() {
+        const list = [];
+        const now = new Date();
+        for (let i = 11; i >= 0; i--) {
+            const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+            const year = d.getFullYear();
+            const month = d.getMonth() + 1;
+            const periode = `${year}-${String(month).padStart(2, '0')}`;
+            const label = d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' });
+            list.push({ periode, year, month, label });
+        }
+        return list;
+    }
+
+    function hitungRingkasanKoperasiSaatIni() {
+        const totalAnggota = allMembers.length;
+        const anggotaAktif = allMembers.filter(m => m.status === 'Aktif').length;
+
+        const simpananPokok = allMembers.reduce((s, m) => s + (parseFloat(m.simpanan_pokok) || 0), 0);
+        const simpananWajib = allMembers.reduce((s, m) => s + (parseFloat(m.simpanan_wajib) || 0), 0);
+        const simpananWajibKredit = allMembers.reduce((s, m) => s + (parseFloat(m.simpanan_wajib_kredit) || 0), 0);
+        const simpananHariRaya = allMembers.reduce((s, m) => s + (parseFloat(m.simpanan_hari_raya) || 0), 0);
+        const simpananRekreasi = allMembers.reduce((s, m) => s + (parseFloat(m.simpanan_rekreasi) || 0), 0);
+        const totalSimpanan = simpananPokok + simpananWajib + simpananWajibKredit + simpananHariRaya + simpananRekreasi;
+
+        const totalPinjaman = allMembers.reduce((s, m) => {
+            const pokok = parseFloat(m.pinjaman) || 0;
+            const sisa = pokok - (parseFloat(m.angsuran_dibayar) || 0);
+            return s + (sisa > 0 ? sisa : 0);
+        }, 0);
+
+        return {
+            total_anggota: totalAnggota,
+            anggota_aktif: anggotaAktif,
+            total_simpanan: totalSimpanan,
+            total_pinjaman: totalPinjaman,
+            simpanan_pokok: simpananPokok,
+            simpanan_wajib: simpananWajib,
+            simpanan_wajib_kredit: simpananWajibKredit,
+            simpanan_hari_raya: simpananHariRaya,
+            simpanan_rekreasi: simpananRekreasi
+        };
+    }
+
+    window.simpanSnapshotStatistikBulanan = async function(showToast = false) {
+        if (!currentUser || currentUser.role !== 'admin') return;
+
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = now.getMonth() + 1;
+        const periode = `${year}-${String(month).padStart(2, '0')}`;
+        const ringkasan = hitungRingkasanKoperasiSaatIni();
+
+        const payload = {
+            periode,
+            tahun: year,
+            bulan: month,
+            ...ringkasan,
+            updated_at: new Date().toISOString()
+        };
+
+        const { error } = await supabaseClient
+            .from('statistik_bulanan')
+            .upsert(payload, { onConflict: 'periode' });
+
+        if (error) {
+            console.error('Gagal menyimpan histori statistik:', error);
+            if (showToast) Notif.show('Gagal menyimpan histori: ' + error.message, 'error');
+            return;
+        }
+
+        if (showToast) {
+            Notif.show(`Histori statistik periode ${periode} berhasil direkam.`, 'success');
+        }
+        await renderHistori12Bulan();
+    };
+
+    async function renderHistori12Bulan() {
+        const months12 = getLast12MonthsList();
+        const startPeriode = months12[0].periode;
+
+        const { data: rows, error } = await supabaseClient
+            .from('statistik_bulanan')
+            .select('*')
+            .gte('periode', startPeriode)
+            .order('periode', { ascending: true });
+
+        if (error) {
+            console.error('Gagal memuat histori 12 bulan:', error);
+            return;
+        }
+
+        const mapByPeriode = {};
+        (rows || []).forEach(r => {
+            mapByPeriode[r.periode] = r;
+        });
+
+        const labels = months12.map(m => m.label);
+        const simpananSeries = months12.map(m => mapByPeriode[m.periode] ? Number(mapByPeriode[m.periode].total_simpanan) : 0);
+        const pinjamanSeries = months12.map(m => mapByPeriode[m.periode] ? Number(mapByPeriode[m.periode].total_pinjaman) : 0);
+        const anggotaTotalSeries = months12.map(m => mapByPeriode[m.periode] ? Number(mapByPeriode[m.periode].total_anggota) : 0);
+        const anggotaAktifSeries = months12.map(m => mapByPeriode[m.periode] ? Number(mapByPeriode[m.periode].anggota_aktif) : 0);
+
+        const pokokSeries = months12.map(m => mapByPeriode[m.periode] ? Number(mapByPeriode[m.periode].simpanan_pokok) : 0);
+        const wajibSeries = months12.map(m => mapByPeriode[m.periode] ? Number(mapByPeriode[m.periode].simpanan_wajib) : 0);
+        const wajibKreditSeries = months12.map(m => mapByPeriode[m.periode] ? Number(mapByPeriode[m.periode].simpanan_wajib_kredit) : 0);
+        const hariRayaSeries = months12.map(m => mapByPeriode[m.periode] ? Number(mapByPeriode[m.periode].simpanan_hari_raya) : 0);
+        const rekreasiSeries = months12.map(m => mapByPeriode[m.periode] ? Number(mapByPeriode[m.periode].simpanan_rekreasi) : 0);
+
+        const buildChart = (id, type, data, options) => {
+            const ctx = document.getElementById(id);
+            if (!ctx) return;
+            if (window.adminChartInstances[id]) {
+                window.adminChartInstances[id].destroy();
+            }
+            window.adminChartInstances[id] = new Chart(ctx, { type, data, options });
+        };
+
+        // Grafik Histori Rincian Simpanan (12 Bulan)
+        buildChart('chartSimpanan', 'line', {
+            labels,
+            datasets: [
+                {
+                    label: 'Simp. Pokok',
+                    data: pokokSeries,
+                    borderColor: '#6366f1',
+                    backgroundColor: '#6366f1',
+                    tension: 0.35,
+                    fill: false
+                },
+                {
+                    label: 'Simp. Wajib',
+                    data: wajibSeries,
+                    borderColor: '#8b5cf6',
+                    backgroundColor: '#8b5cf6',
+                    tension: 0.35,
+                    fill: false
+                },
+                {
+                    label: 'Wajib Kredit',
+                    data: wajibKreditSeries,
+                    borderColor: '#d946ef',
+                    backgroundColor: '#d946ef',
+                    tension: 0.35,
+                    fill: false
+                },
+                {
+                    label: 'Hari Raya',
+                    data: hariRayaSeries,
+                    borderColor: '#f43f5e',
+                    backgroundColor: '#f43f5e',
+                    tension: 0.35,
+                    fill: false
+                },
+                {
+                    label: 'Rekreasi',
+                    data: rekreasiSeries,
+                    borderColor: '#14b8a6',
+                    backgroundColor: '#14b8a6',
+                    tension: 0.35,
+                    fill: false
+                }
+            ]
+        }, {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                datalabels: { display: false },
+                legend: { position: 'bottom' }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: {
+                        callback: v => 'Rp ' + Number(v).toLocaleString('id-ID')
+                    }
+                }
+            }
+        });
+
+        // Grafik Histori Simpanan & Pinjaman (12 Bulan)
+        buildChart('chartHistoriKeuangan', 'line', {
+            labels,
+            datasets: [
+                {
+                    label: 'Total Simpanan',
+                    data: simpananSeries,
+                    borderColor: '#10b981',
+                    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                    tension: 0.35,
+                    fill: true
+                },
+                {
+                    label: 'Pinjaman Aktif',
+                    data: pinjamanSeries,
+                    borderColor: '#ef4444',
+                    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                    tension: 0.35,
+                    fill: false
+                }
+            ]
+        }, {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                datalabels: { display: false },
+                legend: { position: 'bottom' }
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: {
+                        callback: v => 'Rp ' + Number(v).toLocaleString('id-ID')
+                    }
+                }
+            }
+        });
+
+        // Grafik Histori Jumlah Anggota (12 Bulan)
+        buildChart('chartHistoriAnggota', 'bar', {
+            labels,
+            datasets: [
+                {
+                    label: 'Total Anggota',
+                    data: anggotaTotalSeries,
+                    backgroundColor: '#3b82f6',
+                    borderRadius: 4
+                },
+                {
+                    label: 'Anggota Aktif',
+                    data: anggotaAktifSeries,
+                    backgroundColor: '#0ea5e9',
+                    borderRadius: 4
+                }
+            ]
+        }, {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                datalabels: { display: false },
+                legend: { position: 'bottom' }
+            },
+            scales: {
+                y: { beginAtZero: true, ticks: { stepSize: 1 } }
+            }
+        });
+
+        // Tabel Riwayat Statistik 12 Bulan dengan rincian simpanan lengkap
+        const tbody = document.getElementById('tabelHistoriStatistik');
+        if (tbody) {
+            tbody.innerHTML = [...months12].reverse().map(m => {
+                const item = mapByPeriode[m.periode];
+                if (!item) {
+                    return `
+                        <tr class="text-slate-400">
+                            <td class="px-4 py-2.5 font-medium sticky left-0 bg-white">${m.label} (${m.periode})</td>
+                            <td class="px-4 py-2.5 text-right">-</td>
+                            <td class="px-4 py-2.5 text-right">-</td>
+                            <td class="px-4 py-2.5 text-right">-</td>
+                            <td class="px-4 py-2.5 text-right">-</td>
+                            <td class="px-4 py-2.5 text-right">-</td>
+                            <td class="px-4 py-2.5 text-right">-</td>
+                            <td class="px-4 py-2.5 text-right">-</td>
+                            <td class="px-4 py-2.5 text-right">-</td>
+                            <td class="px-4 py-2.5 text-right">-</td>
+                        </tr>`;
+                }
+
+                const pokok = Number(item.simpanan_pokok) || 0;
+                const wajib = Number(item.simpanan_wajib) || 0;
+                const wajibKredit = Number(item.simpanan_wajib_kredit) || 0;
+                const hariRaya = Number(item.simpanan_hari_raya) || 0;
+                const rekreasi = Number(item.simpanan_rekreasi) || 0;
+                const totalSimpanan = Number(item.total_simpanan) || (pokok + wajib + wajibKredit + hariRaya + rekreasi);
+                const totalPinjaman = Number(item.total_pinjaman) || 0;
+
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="px-4 py-2.5 font-semibold text-slate-700 sticky left-0 bg-white">${m.label} (${m.periode})</td>
+                        <td class="px-4 py-2.5 text-right text-slate-700">${item.total_anggota}</td>
+                        <td class="px-4 py-2.5 text-right text-emerald-700 font-medium">${item.anggota_aktif}</td>
+                        <td class="px-4 py-2.5 text-right text-slate-600">${formatRupiah(pokok)}</td>
+                        <td class="px-4 py-2.5 text-right text-slate-600">${formatRupiah(wajib)}</td>
+                        <td class="px-4 py-2.5 text-right text-slate-600">${formatRupiah(wajibKredit)}</td>
+                        <td class="px-4 py-2.5 text-right text-slate-600">${formatRupiah(hariRaya)}</td>
+                        <td class="px-4 py-2.5 text-right text-slate-600">${formatRupiah(rekreasi)}</td>
+                        <td class="px-4 py-2.5 text-right font-bold text-emerald-700 bg-emerald-50/30">${formatRupiah(totalSimpanan)}</td>
+                        <td class="px-4 py-2.5 text-right font-semibold text-red-600">${formatRupiah(totalPinjaman)}</td>
+                    </tr>`;
+            }).join('');
+        }
+    }
     
     // --- ADMIN CHARTS LOGIC ---
     function initAdminCharts() {
-        // Register the datalabels plugin globally or for this instance
         Chart.register(ChartDataLabels);
 
         let countPNS = 0;
@@ -679,10 +965,8 @@
         let pppkYears = {};
         let countLaki = 0;
         let countPerempuan = 0;
-        let sumPokok = 0, sumWajib = 0, sumWajibKredit = 0, sumHariRaya = 0, sumRekreasi = 0;
 
         allMembers.forEach(m => {
-            // Kepegawaian & Tahun Kontrak PPPK
             const statusP = cekStatusKepegawaian(m.nomor_anggota);
             if (statusP === 'pppk') {
                 countPPPK++;
@@ -695,29 +979,19 @@
                 countPNS++;
             }
 
-            // Gender
             if (m.jenis_kelamin === 'Laki-laki') countLaki++;
             else if (m.jenis_kelamin === 'Perempuan') countPerempuan++;
-
-            // Rincian Simpanan
-            sumPokok += (m.simpanan_pokok || 0);
-            sumWajib += (m.simpanan_wajib || 0);
-            sumWajibKredit += (m.simpanan_wajib_kredit || 0);
-            sumHariRaya += (m.simpanan_hari_raya || 0);
-            sumRekreasi += (m.simpanan_rekreasi || 0);
         });
 
         const createChart = (id, type, data, options) => {
             const ctx = document.getElementById(id);
             if (!ctx) return;
-            // Hancurkan chart lama jika ada agar tidak bentrok saat re-render
             if (window.adminChartInstances[id]) {
                 window.adminChartInstances[id].destroy();
             }
             window.adminChartInstances[id] = new Chart(ctx, { type, data, options });
         };
 
-        // 1. Chart PNS vs PPPK
         createChart('chartKepegawaian', 'doughnut', {
             labels: ['PNS', 'PPPK'],
             datasets: [{
@@ -727,7 +1001,6 @@
             }]
         }, { responsive: true, maintainAspectRatio: false, plugins: { datalabels: { display: false }, legend: { position: 'bottom' } } });
 
-        // 2. Chart Gender
         createChart('chartGender', 'pie', {
             labels: ['Laki-laki', 'Perempuan'],
             datasets: [{
@@ -737,7 +1010,6 @@
             }]
         }, { responsive: true, maintainAspectRatio: false, plugins: { datalabels: { display: false }, legend: { position: 'bottom' } } });
 
-        // 3. Chart Rekap PPPK
         const yearLabels = Object.keys(pppkYears).sort();
         const yearData = yearLabels.map(y => pppkYears[y]);
         createChart('chartPPPK', 'bar', {
@@ -754,49 +1026,8 @@
             scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
         });
 
-        // 4. Chart Rincian Simpanan DENGAN LABEL
-        createChart('chartSimpanan', 'bar', {
-            labels: ['Pokok', 'Wajib', 'Wajib Kredit', 'Hari Raya', 'Rekreasi'],
-            datasets: [{
-                label: 'Total Nominal (Rp)',
-                data: [sumPokok, sumWajib, sumWajibKredit, sumHariRaya, sumRekreasi],
-                backgroundColor: ['#6366f1', '#8b5cf6', '#d946ef', '#f43f5e', '#14b8a6'],
-                borderRadius: 4,
-                minBarLength: 5 // Batang tetap terlihat minimal 5px meski nilai kecil
-            }]
-        }, {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: { 
-                legend: { display: false },
-                datalabels: {
-                    anchor: 'end',
-                    align: 'top',
-                    formatter: function(value, context) {
-                        if (value === 0) return ''; // Jangan tampilkan jika 0
-                        return 'Rp ' + new Intl.NumberFormat('id-ID').format(value);
-                    },
-                    font: {
-                        weight: 'bold',
-                        size: 10
-                    },
-                    color: '#475569' // text-slate-600
-                }
-            },
-            layout: {
-                padding: {
-                    top: 25 // Ruang ekstra di atas agar teks tidak terpotong tepi canvas
-                }
-            },
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    ticks: {
-                        callback: function(value) { return 'Rp ' + value.toLocaleString('id-ID'); }
-                    }
-                }
-            }
-        });
+        simpanSnapshotStatistikBulanan(false);
+        renderHistori12Bulan();
     }
 
     // --- ADMIN NOTIFICATION LOGIC ---
@@ -807,7 +1038,6 @@
 
         let alertsHtml = '';
 
-        // 1. Pending Loans Alert
         const { count, error } = await supabaseClient
             .from('pengajuan_pinjaman')
             .select('*', { count: 'exact', head: true })
@@ -832,7 +1062,6 @@
             `;
         }
 
-        // 2. Upcoming Retirees Alert
         const upcomingRetirees = getUpcomingRetirees();
         if (upcomingRetirees.length > 0) {
             const names = upcomingRetirees.map(m => m.nama).join(', ');
@@ -850,7 +1079,6 @@
                 </div>
             `;
         } else if (count > 0) {
-             // Beri margin bottom pada alert sebelumnya jika tidak ada alert pensiun
              alertsHtml = alertsHtml.replace('mb-4', 'mb-6');
         }
 
@@ -1230,7 +1458,6 @@
         </div>
         ${renderBottomNav(config)}`;
     }
-    // ==============================================================================
 
     function renderSimulasi(config) {
       const detectedType = cekStatusKepegawaian(currentUser.nomor_anggota);
@@ -1425,7 +1652,7 @@
 
     async function renderAdminPengajuan(config) {
         const { data: list } = await supabaseClient.from('pengajuan_pinjaman').select('*').order('created_at', { ascending: false });
-        window.currentPengajuanList = list || []; // Simpan di global variabel untuk rincian
+        window.currentPengajuanList = list || [];
 
         let rows = '';
         if (list && list.length > 0) {
@@ -1461,7 +1688,6 @@
         } else { 
             tmtDiv.classList.add('hidden');
         }
-        // Pastikan tmtValue diperbarui ulang jika toggle
         hitungMaxTenor();
     };
 
@@ -1495,10 +1721,9 @@
                 isValidDate = true;
             } else {
                 if (tmtVal) {
-                    const tTmt = new Date(tmtVal); // Di PPPK, tmtVal sekarang berfungsi sbg Tanggal Berakhir Kontrak
+                    const tTmt = new Date(tmtVal); 
                     const retirementDate = new Date(tBirth.getFullYear() + 60, tBirth.getMonth(), tBirth.getDate());
                     
-                    // Batas akhir adalah mana yang lebih cepat: Pensiun (60th) atau Berakhir Kontrak
                     if (retirementDate < tTmt) {
                         endDate = retirementDate;
                     } else {
@@ -1601,7 +1826,6 @@
     window.approveLoan = function(pengajuanId, memberId, jumlah) {
         Notif.confirm("Setujui Pinjaman?", "Sistem akan menyesuaikan plafon dan angsuran sesuai dengan aturan perhitungan jasa koperasi.", async () => {
             try {
-                // 1. Update Status Pengajuan
                 const { error: err1 } = await supabaseClient
                     .from('pengajuan_pinjaman')
                     .update({status: 'Disetujui'})
@@ -1609,7 +1833,6 @@
                 
                 if(err1) throw err1;
 
-                // 2. Ambil Data Anggota Terbaru
                 const { data: member, error: errMember } = await supabaseClient
                     .from('anggota')
                     .select('pinjaman, angsuran_dibayar')
@@ -1618,13 +1841,11 @@
                 
                 if (errMember) throw errMember;
 
-                // 3. LOGIKA RUMUS PENTING: Hitung Total Pokok Baru
-                const currentPinjaman = parseFloat(member.pinjaman || 0); // Pinjaman Pokok Lama
+                const currentPinjaman = parseFloat(member.pinjaman || 0);
                 const currentAngsuran = parseFloat(member.angsuran_dibayar || 0);
                 
-                // Cari Sisa Pokok Sebelumnya (tanpa bunga)
                 let sisaPokokLama = currentPinjaman - currentAngsuran;
-                if (sisaPokokLama < 0) sisaPokokLama = 0; // proteksi 
+                if (sisaPokokLama < 0) sisaPokokLama = 0;
 
                 const pinjamanBaru = parseFloat(jumlah);
                 const totalPinjamanPokokBaru = sisaPokokLama + pinjamanBaru;
@@ -1632,23 +1853,14 @@
                 let plafonAkhir = 0;
                 let angsuranAkhir = 0;
 
-                // RUMUS JASA 1%:
-                // Jika Total Pinjaman Pokok Baru < Pinjaman Pokok Lama (currentPinjaman), 
-                // maka Jasa 1% ikut Pinjaman Pokok Lama.
                 if (totalPinjamanPokokBaru < currentPinjaman) {
                     plafonAkhir = currentPinjaman; 
-                    // Sesuaikan angsuran agar Sisa Pokok yang tercatat di UI tetap benar (= totalPinjamanPokokBaru)
-                    // Rumus UI: Sisa Pokok = Plafon - Angsuran
-                    // Maka: Angsuran = Plafon - Sisa Pokok
                     angsuranAkhir = plafonAkhir - totalPinjamanPokokBaru;
                 } else {
-                    // Jika Total Pinjaman Pokok Baru >= Pinjaman Pokok Lama,
-                    // maka Jasa 1% dihitung dari Total Pinjaman Pokok Baru.
                     plafonAkhir = totalPinjamanPokokBaru;
-                    angsuranAkhir = 0; // Reset ke 0
+                    angsuranAkhir = 0;
                 }
 
-                // 4. Update Saldo Pinjaman Anggota
                 const { error: errUpdate } = await supabaseClient
                     .from('anggota')
                     .update({ 
@@ -1660,7 +1872,6 @@
 
                 if (errUpdate) throw errUpdate;
 
-                // 5. Refresh Data Lokal agar UI langsung berubah
                 await window.dataSdk._refresh();
 
                 Notif.show('Pinjaman disetujui & Total Pokok diperbarui!', 'success');
@@ -1732,10 +1943,17 @@
       if (currentUser && currentUser.role === 'admin') {
           chartHtml = `
           <div class="mt-8 mb-8 space-y-6 fade-in">
-              <h3 class="text-xl font-bold text-slate-800 border-b pb-2 flex items-center gap-2">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-                  Statistik Koperasi
-              </h3>
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3">
+                  <h3 class="text-xl font-bold text-slate-800 flex items-center gap-2">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+                      Statistik Koperasi
+                  </h3>
+                  <button onclick="simpanSnapshotStatistikBulanan(true)" class="inline-flex items-center justify-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl shadow transition-all">
+                      ${Icons.refresh}
+                      <span>Rekam Statistik Bulan Ini</span>
+                  </button>
+              </div>
+
               <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
                       <h4 class="text-xs font-bold text-slate-500 uppercase text-center mb-2">PNS vs PPPK</h4>
@@ -1750,9 +1968,49 @@
                       <div class="relative h-48 w-full"><canvas id="chartPPPK"></canvas></div>
                   </div>
               </div>
+
               <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-                  <h4 class="text-xs font-bold text-slate-500 uppercase text-center mb-2">Rincian Total Aset Simpanan</h4>
-                  <div class="relative h-64 w-full"><canvas id="chartSimpanan"></canvas></div>
+                  <h4 class="text-xs font-bold text-slate-500 uppercase text-center mb-2">Histori Rincian Simpanan (12 Bulan)</h4>
+                  <div class="relative h-72 w-full"><canvas id="chartSimpanan"></canvas></div>
+              </div>
+
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                      <h4 class="text-xs font-bold text-slate-500 uppercase text-center mb-2">Histori Simpanan & Pinjaman (12 Bulan)</h4>
+                      <div class="relative h-64 w-full"><canvas id="chartHistoriKeuangan"></canvas></div>
+                  </div>
+                  <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+                      <h4 class="text-xs font-bold text-slate-500 uppercase text-center mb-2">Histori Jumlah Anggota per Bulan (12 Bulan)</h4>
+                      <div class="relative h-64 w-full"><canvas id="chartHistoriAnggota"></canvas></div>
+                  </div>
+              </div>
+
+              <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                  <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+                      <h4 class="text-xs font-bold text-slate-600 uppercase">Tabel Riwayat Statistik 12 Bulan</h4>
+                      <span class="text-[11px] text-slate-400">Otomatis tersimpan per bulan</span>
+                  </div>
+                  <div class="overflow-x-auto custom-scrollbar">
+                      <table class="w-full text-xs text-left whitespace-nowrap">
+                          <thead class="bg-slate-50 text-slate-500 uppercase font-bold border-b">
+                              <tr>
+                                  <th class="px-4 py-3 sticky left-0 bg-slate-50 z-10">Bulan</th>
+                                  <th class="px-4 py-3 text-right">Total Anggota</th>
+                                  <th class="px-4 py-3 text-right">Aktif</th>
+                                  <th class="px-4 py-3 text-right bg-indigo-50/40">Simp. Pokok</th>
+                                  <th class="px-4 py-3 text-right bg-indigo-50/40">Simp. Wajib</th>
+                                  <th class="px-4 py-3 text-right bg-indigo-50/40">Wajib Kredit</th>
+                                  <th class="px-4 py-3 text-right bg-indigo-50/40">Hari Raya</th>
+                                  <th class="px-4 py-3 text-right bg-indigo-50/40">Rekreasi</th>
+                                  <th class="px-4 py-3 text-right font-extrabold text-emerald-700 bg-emerald-50/50">Total Simpanan</th>
+                                  <th class="px-4 py-3 text-right text-red-600">Pinjaman Aktif</th>
+                              </tr>
+                          </thead>
+                          <tbody id="tabelHistoriStatistik" class="divide-y divide-slate-100">
+                              <tr><td colspan="10" class="px-4 py-6 text-center text-slate-400">Memuat histori...</td></tr>
+                          </tbody>
+                      </table>
+                  </div>
               </div>
           </div>`;
       }
@@ -1858,7 +2116,7 @@
             </div>`;
       }
       
-      const searchBarHtml = currentUser.role === 'admin' ? `<div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 mb-6 flex flex-col gap-4"><div class="flex flex-col lg:flex-row gap-3 justify-between items-center"><div class="flex-1 w-full flex gap-2"><div class="relative flex-1"><input type="text" id="searchInput" value="${currentSearchTerm}" placeholder="Cari nama / NIP / Instansi..." class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50"><div class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div></div></div><div class="flex flex-wrap gap-2 w-full lg:w-auto"><button onclick="downloadSimpananHariRaya()" class="flex-1 lg:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-green-50 text-green-700 font-medium rounded-xl hover:bg-green-100 border border-green-200 text-sm">${Icons.download} <span>Rekap Hari Raya</span></button><button onclick="downloadSimpananRekreasi()" class="flex-1 lg:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-sky-50 text-sky-700 font-medium rounded-xl hover:bg-sky-100 border border-sky-200 text-sm">${Icons.download} <span>Rekap Rekreasi</span></button></div></div></div>` : '';
+      const searchBarHtml = currentUser.role === 'admin' ? `<div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 mb-6 flex flex-col gap-4"><div class="flex flex-col lg:flex-row gap-3 justify-between items-center"><div class="flex-1 w-full flex gap-2"><div class="relative flex-1"><input type="text" id="searchInput" value="${currentSearchTerm}" placeholder="Cari nama / NIP / Instansi..." class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/50"><div class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div></div></div><div class="flex flex-wrap gap-2 w-full lg:w-auto"><button onclick="downloadSimpananHariRaya()" class="flex-1 lg:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-green-50 text-green-700 font-medium rounded-xl hover:bg-green-100 border border-green-200 text-sm">${Icons.download} <span>Rekap Hari Raya</span></button><button onclick="downloadSimpananRekreasi()" class="flex-1 lg:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-sky-50 text-sky-700 font-medium rounded-xl hover:bg-sky-100 border border-sky-200 text-sm">${Icons.download} <span>Rekap Rekreasi</span></button><button onclick="downloadRekapBonus()" class="flex-1 lg:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-50 text-amber-700 font-medium rounded-xl hover:bg-amber-100 border border-amber-200 text-sm">${Icons.download} <span>Rekap Bonus</span></button><button onclick="downloadRekapSHU()" class="flex-1 lg:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-50 text-indigo-700 font-medium rounded-xl hover:bg-indigo-100 border border-indigo-200 text-sm">${Icons.download} <span>Rekap SHU</span></button></div></div></div>` : '';
 
       return `
         ${renderHeader(config)}
@@ -1896,7 +2154,6 @@
          const angsuranDibayar = m.angsuran_dibayar || 0;
          const sisaPokok = pokokPinjam - angsuranDibayar;
          const bunga = Math.ceil(pokokPinjam * BUNGA_PINJAMAN); 
-         const totalPelunasan = sisaPokok > 0 ? sisaPokok : 0;
          const progressPercent = pokokPinjam > 0 ? (angsuranDibayar/pokokPinjam)*100 : 0;
 
          return `
@@ -1909,6 +2166,13 @@
                  <div class="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm"><p class="text-xs text-slate-500 uppercase font-bold">Hari Raya</p><p class="text-lg font-bold text-slate-800 mt-1">${formatRupiah(m.simpanan_hari_raya||0)}</p></div>
                  <div class="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm"><p class="text-xs text-slate-500 uppercase font-bold">Rekreasi</p><p class="text-lg font-bold text-slate-800 mt-1">${formatRupiah(m.simpanan_rekreasi||0)}</p></div>
               </div>
+
+              <h3 class="text-lg font-bold text-slate-800 border-b pb-2 mt-8">Bonus & SHU Diterima</h3>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                 <div class="bg-amber-50/70 p-4 rounded-2xl border border-amber-200 shadow-sm"><p class="text-xs text-amber-700 uppercase font-bold">Bonus Diterima</p><p class="text-xl font-bold text-amber-900 mt-1">${formatRupiah(m.bonus||0)}</p></div>
+                 <div class="bg-indigo-50/70 p-4 rounded-2xl border border-indigo-200 shadow-sm"><p class="text-xs text-indigo-700 uppercase font-bold">SHU (Sisa Hasil Usaha)</p><p class="text-xl font-bold text-indigo-900 mt-1">${formatRupiah(m.shu||0)}</p></div>
+              </div>
+
               <h3 class="text-lg font-bold text-slate-800 border-b pb-2 mt-8">Status Pinjaman</h3>
               ${pokokPinjam > 0 ? `
               <div class="bg-slate-50 rounded-2xl p-6 border border-slate-200">
@@ -1950,6 +2214,8 @@
                     <th class="px-4 py-3 font-medium text-right bg-green-50/50">Simp. Hari Raya</th>
                     <th class="px-4 py-3 font-medium text-right bg-green-50/50">Simp. Rekreasi</th>
                     <th class="px-4 py-3 font-bold text-right text-green-700 bg-green-100/50 border-r border-slate-200">Total Simpanan</th>
+                    <th class="px-4 py-3 font-medium text-right text-amber-700 bg-amber-50/50">Bonus</th>
+                    <th class="px-4 py-3 font-medium text-right text-indigo-700 bg-indigo-50/50 border-r border-slate-200">SHU</th>
                     <th class="px-4 py-3 font-medium text-right bg-red-50/30">Total Pinjaman Pokok</th>
                     <th class="px-4 py-3 font-medium text-right bg-red-50/30">Jasa (1%)</th>
                     <th class="px-4 py-3 font-medium text-right text-blue-600 bg-red-50/30">Angsuran Masuk</th>
@@ -1964,12 +2230,13 @@
                     const s_hr = m.simpanan_hari_raya || 0; 
                     const s_rek = m.simpanan_rekreasi || 0; 
                     const totalSimpanan = s_pokok + s_wajib + s_wajib_kredit + s_hr + s_rek; 
+                    const bonus = m.bonus || 0;
+                    const shu = m.shu || 0;
                     
                     const p_pokok = m.pinjaman || 0; 
                     const bunga = Math.ceil(p_pokok * BUNGA_PINJAMAN); 
                     const angsuran = m.angsuran_dibayar || 0; 
                     const sisaPokok = p_pokok - angsuran;
-                    const pelunasan = sisaPokok > 0 ? sisaPokok : 0;
                     
                     return `<tr class="hover:bg-slate-50 transition-colors">
                         <td class="px-4 py-3 font-medium sticky left-0 bg-white z-10 shadow-[1px_0_5px_-2px_rgba(0,0,0,0.1)] text-slate-800">${m.nama}</td>
@@ -1980,6 +2247,8 @@
                         <td class="px-4 py-3 text-right text-slate-600 bg-green-50/10">${formatRupiah(s_hr)}</td>
                         <td class="px-4 py-3 text-right text-slate-600 bg-green-50/10">${formatRupiah(s_rek)}</td>
                         <td class="px-4 py-3 text-right font-bold text-green-700 bg-green-50/30 border-r border-slate-100">${formatRupiah(totalSimpanan)}</td>
+                        <td class="px-4 py-3 text-right font-semibold text-amber-700 bg-amber-50/20">${formatRupiah(bonus)}</td>
+                        <td class="px-4 py-3 text-right font-semibold text-indigo-700 bg-indigo-50/20 border-r border-slate-100">${formatRupiah(shu)}</td>
                         <td class="px-4 py-3 text-right text-slate-600 bg-red-50/10">${formatRupiah(p_pokok)}</td>
                         <td class="px-4 py-3 text-right text-slate-600 bg-red-50/10">${formatRupiah(bunga)}</td>
                         <td class="px-4 py-3 text-right text-blue-600 bg-red-50/10">${formatRupiah(angsuran)}</td>
@@ -2014,7 +2283,7 @@
                  </div>
                  <div><label class="block text-xs font-bold text-slate-500 uppercase mb-1">Instansi / Alamat</label><textarea id="alamat" rows="2" class="w-full px-3 py-2 bg-slate-50 border rounded-lg outline-none"></textarea></div>
                  <div class="grid grid-cols-2 gap-4"><div><label class="block text-xs font-bold text-slate-500 uppercase mb-1">Jenis Kelamin</label><select id="jenisKelamin" class="w-full px-3 py-2 border rounded-lg bg-white"><option value="Laki-laki">Laki-laki</option><option value="Perempuan">Perempuan</option></select></div><div><label class="block text-xs font-bold text-slate-500 uppercase mb-1">Status</label><select id="statusKeanggotaan" class="w-full px-3 py-2 border rounded-lg bg-white"><option value="Aktif">Aktif</option><option value="Non-Aktif">Non-Aktif</option></select></div></div>
-                 <div class="p-4 bg-slate-50 rounded-xl space-y-3 border border-slate-200 mt-4"><p class="font-bold text-sm text-slate-700">Data Keuangan</p><div class="grid grid-cols-2 md:grid-cols-3 gap-3"><input type="number" id="simpananPokok" placeholder="Simp. Pokok" class="px-3 py-2 border rounded-lg text-sm"><input type="number" id="simpananWajib" placeholder="Simp. Wajib" class="px-3 py-2 border rounded-lg text-sm"><input type="number" id="simpananWajibKredit" placeholder="Simp. Wajib Kredit" class="px-3 py-2 border rounded-lg text-sm"><input type="number" id="simpananHariRaya" placeholder="Simp. Hari Raya" class="px-3 py-2 border rounded-lg text-sm"><input type="number" id="simpananRekreasi" placeholder="Simp. Rekreasi" class="px-3 py-2 border rounded-lg text-sm"></div><div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t"><input type="number" id="pinjaman" placeholder="Pokok Pinjaman" class="px-3 py-2 border rounded-lg text-sm"><input type="number" id="angsuranDibayar" placeholder="Angsuran Terbayar" class="px-3 py-2 border rounded-lg text-sm"></div></div>
+                 <div class="p-4 bg-slate-50 rounded-xl space-y-3 border border-slate-200 mt-4"><p class="font-bold text-sm text-slate-700">Data Keuangan</p><div class="grid grid-cols-2 md:grid-cols-3 gap-3"><input type="number" id="simpananPokok" placeholder="Simp. Pokok" class="px-3 py-2 border rounded-lg text-sm"><input type="number" id="simpananWajib" placeholder="Simp. Wajib" class="px-3 py-2 border rounded-lg text-sm"><input type="number" id="simpananWajibKredit" placeholder="Simp. Wajib Kredit" class="px-3 py-2 border rounded-lg text-sm"><input type="number" id="simpananHariRaya" placeholder="Simp. Hari Raya" class="px-3 py-2 border rounded-lg text-sm"><input type="number" id="simpananRekreasi" placeholder="Simp. Rekreasi" class="px-3 py-2 border rounded-lg text-sm"></div><div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t"><input type="number" id="bonusAnggota" placeholder="Bonus Diterima" class="px-3 py-2 border rounded-lg text-sm"><input type="number" id="shuAnggota" placeholder="SHU" class="px-3 py-2 border rounded-lg text-sm"></div><div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t"><input type="number" id="pinjaman" placeholder="Pokok Pinjaman" class="px-3 py-2 border rounded-lg text-sm"><input type="number" id="angsuranDibayar" placeholder="Angsuran Terbayar" class="px-3 py-2 border rounded-lg text-sm"></div></div>
                  ${!isEditing ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2"><input type="text" id="usernameAnggota" placeholder="Username Login" class="px-3 py-2 border rounded-lg text-sm" required><input type="password" id="passwordAnggota" placeholder="Password Login" class="px-3 py-2 border rounded-lg text-sm" required></div>` : `<div class="bg-amber-50 p-3 rounded-lg border border-amber-200 text-amber-800 text-xs flex items-center gap-2">${Icons.lock}<span>Untuk mengubah Username & Password, silakan gunakan tombol "Akses" di tabel Anggota.</span></div>`}
                  <div class="flex gap-3 pt-4"><button type="button" onclick="cancelEdit()" class="flex-1 px-4 py-2 border border-slate-300 rounded-lg text-slate-600 font-medium hover:bg-slate-50">Batal</button><button type="submit" id="submitBtn" class="flex-1 px-4 py-2 bg-slate-900 text-white rounded-lg font-medium hover:bg-slate-800 shadow-lg">${editingMemberId ? 'Simpan Perubahan' : 'Buat Anggota Baru'}</button></div>
               </form>
@@ -2023,7 +2292,6 @@
         ${renderBottomNav(config)}`;
     }
     
-    // Logic Tambahan Admin NIP Check
     window.adminCheckNip = function(val) {
         const hint = document.getElementById('nipHint');
         let infoText = "";
@@ -2149,7 +2417,7 @@
     window.editMember = function(id) { 
         const m = allMembers.find(m => m.id === id); if (!m) return; 
         editingMemberId = id; editingLoginId = null; currentPage = 'admin'; renderCurrentPage(); 
-        setTimeout(() => { document.getElementById('nomorAnggota').value = m.nomor_anggota; document.getElementById('namaLengkap').value = m.nama; document.getElementById('jenisKelamin').value = m.jenis_kelamin; document.getElementById('alamat').value = m.alamat; document.getElementById('statusKeanggotaan').value = m.status; document.getElementById('simpananPokok').value = m.simpanan_pokok || 0; document.getElementById('simpananWajib').value = m.simpanan_wajib || 0; document.getElementById('simpananWajibKredit').value = m.simpanan_wajib_kredit || 0; document.getElementById('simpananHariRaya').value = m.simpanan_hari_raya || 0; document.getElementById('simpananRekreasi').value = m.simpanan_rekreasi || 0; document.getElementById('pinjaman').value = m.pinjaman || 0; document.getElementById('angsuranDibayar').value = m.angsuran_dibayar || 0; adminCheckNip(m.nomor_anggota); }, 50); 
+        setTimeout(() => { document.getElementById('nomorAnggota').value = m.nomor_anggota; document.getElementById('namaLengkap').value = m.nama; document.getElementById('jenisKelamin').value = m.jenis_kelamin; document.getElementById('alamat').value = m.alamat; document.getElementById('statusKeanggotaan').value = m.status; document.getElementById('simpananPokok').value = m.simpanan_pokok || 0; document.getElementById('simpananWajib').value = m.simpanan_wajib || 0; document.getElementById('simpananWajibKredit').value = m.simpanan_wajib_kredit || 0; document.getElementById('simpananHariRaya').value = m.simpanan_hari_raya || 0; document.getElementById('simpananRekreasi').value = m.simpanan_rekreasi || 0; document.getElementById('bonusAnggota').value = m.bonus || 0; document.getElementById('shuAnggota').value = m.shu || 0; document.getElementById('pinjaman').value = m.pinjaman || 0; document.getElementById('angsuranDibayar').value = m.angsuran_dibayar || 0; adminCheckNip(m.nomor_anggota); }, 50); 
     };
 
     window.editMemberLogin = function(id) { editingLoginId = id; editingMemberId = null; currentPage = 'edit_login_admin'; renderCurrentPage(); };
@@ -2165,110 +2433,73 @@
     window.togglePasswordVisibility = function(id) { const i = document.getElementById(id); i.type = i.type === 'password' ? 'text' : 'password'; };
 
     window.downloadTemplate = function() {
-        const rows = [["NIP", "Nama", "Instansi", "Status", "Simpanan Pokok", "Simpanan Wajib", "Simpanan Wajib Kredit", "Simpanan Hari Raya", "Simpanan Rekreasi", "Pinjaman Pokok", "Angsuran Masuk"],["12345", "Contoh Nama", "SDN 1 Demak", "Aktif", 100000, 20000, 10000, 50000, 20000, 5000000, 1000000]];
-        const ws = XLSX.utils.aoa_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Template Anggota"); XLSX.writeFile(wb, "template_update_anggota_v3.xlsx");
+        const rows = [["NIP", "Nama", "Instansi", "Status", "Simpanan Pokok", "Simpanan Wajib", "Simpanan Wajib Kredit", "Simpanan Hari Raya", "Simpanan Rekreasi", "Bonus", "SHU", "Pinjaman Pokok", "Angsuran Masuk"],["12345", "Contoh Nama", "SDN 1 Demak", "Aktif", 100000, 20000, 10000, 50000, 20000, 150000, 250000, 5000000, 1000000]];
+        const ws = XLSX.utils.aoa_to_sheet(rows); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Template Anggota"); XLSX.writeFile(wb, "template_update_anggota_v4.xlsx");
     };
 
-    // UPDATE: Fungsi Tambahan Download Daftar Simpanan Hari Raya Terkelompok by Instansi
+    function downloadRekapByField(fieldName, judulLaporan, namaSheet, prefixFile) {
+        if(allMembers.length === 0) {
+            Notif.show("Tidak ada data anggota untuk diunduh.", "error");
+            return;
+        }
+
+        const grouped = {};
+        allMembers.forEach(m => {
+            const instansi = (m.alamat && m.alamat.trim() !== "") ? m.alamat.trim() : "LAIN-LAIN";
+            if (!grouped[instansi]) grouped[instansi] = [];
+            grouped[instansi].push(m);
+        });
+
+        const instansiKeys = Object.keys(grouped).sort();
+        let rows = [
+            [judulLaporan], 
+            ["Tanggal Download: " + new Date().toLocaleDateString('id-ID')], 
+            []
+        ];
+
+        let grandTotal = 0;
+
+        instansiKeys.forEach(instansi => {
+            rows.push(["Instansi:", instansi]);
+            rows.push(["No", "NIP", "Nama Anggota", judulLaporan]);
+            
+            let subTotal = 0;
+            let no = 1;
+            
+            grouped[instansi].sort((a,b) => (a.nama||"").localeCompare(b.nama||"")).forEach(m => {
+                const nominal = parseFloat(m[fieldName]) || 0;
+                rows.push([no++, m.nomor_anggota, m.nama, nominal]);
+                subTotal += nominal;
+            });
+            
+            rows.push(["", "", "SUBTOTAL", subTotal]);
+            rows.push([]);
+            grandTotal += subTotal;
+        });
+
+        rows.push(["", "", "GRAND TOTAL KESELURUHAN", grandTotal]);
+
+        const ws = XLSX.utils.aoa_to_sheet(rows); 
+        const wb = XLSX.utils.book_new(); 
+        XLSX.utils.book_append_sheet(wb, ws, namaSheet); 
+        XLSX.writeFile(wb, `${prefixFile}_${new Date().getTime()}.xlsx`);
+        Notif.show("File Excel berhasil diunduh!", "success");
+    }
+
     window.downloadSimpananHariRaya = function() {
-        if(allMembers.length === 0) {
-            Notif.show("Tidak ada data anggota untuk diunduh.", "error");
-            return;
-        }
-
-        const grouped = {};
-        allMembers.forEach(m => {
-            const instansi = (m.alamat && m.alamat.trim() !== "") ? m.alamat.trim() : "LAIN-LAIN";
-            if (!grouped[instansi]) grouped[instansi] = [];
-            grouped[instansi].push(m);
-        });
-
-        const instansiKeys = Object.keys(grouped).sort();
-        let rows = [
-            ["DAFTAR SIMPANAN HARI RAYA KPRI JUJUR"], 
-            ["Tanggal Download: " + new Date().toLocaleDateString('id-ID')], 
-            []
-        ];
-
-        let grandTotal = 0;
-
-        instansiKeys.forEach(instansi => {
-            rows.push(["Instansi:", instansi]);
-            rows.push(["No", "NIP", "Nama Anggota", "Simpanan Hari Raya"]);
-            
-            let subTotal = 0;
-            let no = 1;
-            
-            // Urutkan anggota berdasarkan nama di dalam instansi
-            grouped[instansi].sort((a,b) => (a.nama||"").localeCompare(b.nama||"")).forEach(m => {
-                const shr = m.simpanan_hari_raya || 0;
-                rows.push([no++, m.nomor_anggota, m.nama, shr]);
-                subTotal += shr;
-            });
-            
-            rows.push(["", "", "SUBTOTAL", subTotal]);
-            rows.push([]); // Baris kosong sebagai pemisah antar instansi
-            grandTotal += subTotal;
-        });
-
-        rows.push(["", "", "GRAND TOTAL KESELURUHAN", grandTotal]);
-
-        const ws = XLSX.utils.aoa_to_sheet(rows); 
-        const wb = XLSX.utils.book_new(); 
-        XLSX.utils.book_append_sheet(wb, ws, "Hari Raya"); 
-        XLSX.writeFile(wb, `Rekap_Hari_Raya_${new Date().getTime()}.xlsx`);
-        Notif.show("File Excel berhasil diunduh!", "success");
+        downloadRekapByField("simpanan_hari_raya", "DAFTAR SIMPANAN HARI RAYA KPRI JUJUR", "Hari Raya", "Rekap_Hari_Raya");
     };
 
-    // UPDATE: Fungsi Tambahan Download Daftar Simpanan Rekreasi Terkelompok by Instansi
     window.downloadSimpananRekreasi = function() {
-        if(allMembers.length === 0) {
-            Notif.show("Tidak ada data anggota untuk diunduh.", "error");
-            return;
-        }
+        downloadRekapByField("simpanan_rekreasi", "DAFTAR SIMPANAN REKREASI KPRI JUJUR", "Rekreasi", "Rekap_Rekreasi");
+    };
 
-        const grouped = {};
-        allMembers.forEach(m => {
-            const instansi = (m.alamat && m.alamat.trim() !== "") ? m.alamat.trim() : "LAIN-LAIN";
-            if (!grouped[instansi]) grouped[instansi] = [];
-            grouped[instansi].push(m);
-        });
+    window.downloadRekapBonus = function() {
+        downloadRekapByField("bonus", "DAFTAR BONUS ANGGOTA KPRI JUJUR", "Bonus", "Rekap_Bonus");
+    };
 
-        const instansiKeys = Object.keys(grouped).sort();
-        let rows = [
-            ["DAFTAR SIMPANAN REKREASI KPRI JUJUR"], 
-            ["Tanggal Download: " + new Date().toLocaleDateString('id-ID')], 
-            []
-        ];
-
-        let grandTotal = 0;
-
-        instansiKeys.forEach(instansi => {
-            rows.push(["Instansi:", instansi]);
-            rows.push(["No", "NIP", "Nama Anggota", "Simpanan Rekreasi"]);
-            
-            let subTotal = 0;
-            let no = 1;
-            
-            // Urutkan anggota berdasarkan nama di dalam instansi
-            grouped[instansi].sort((a,b) => (a.nama||"").localeCompare(b.nama||"")).forEach(m => {
-                const srek = m.simpanan_rekreasi || 0;
-                rows.push([no++, m.nomor_anggota, m.nama, srek]);
-                subTotal += srek;
-            });
-            
-            rows.push(["", "", "SUBTOTAL", subTotal]);
-            rows.push([]); // Baris kosong sebagai pemisah antar instansi
-            grandTotal += subTotal;
-        });
-
-        rows.push(["", "", "GRAND TOTAL KESELURUHAN", grandTotal]);
-
-        const ws = XLSX.utils.aoa_to_sheet(rows); 
-        const wb = XLSX.utils.book_new(); 
-        XLSX.utils.book_append_sheet(wb, ws, "Rekreasi"); 
-        XLSX.writeFile(wb, `Rekap_Rekreasi_${new Date().getTime()}.xlsx`);
-        Notif.show("File Excel berhasil diunduh!", "success");
+    window.downloadRekapSHU = function() {
+        downloadRekapByField("shu", "DAFTAR SHU ANGGOTA KPRI JUJUR", "SHU", "Rekap_SHU");
     };
 
     window.handleExcelUpload = function(input) {
@@ -2308,9 +2539,9 @@
             const { data, error } = await supabaseClient.auth.signInWithPassword({ email: loginEmail, password: p });
             if (error) throw error;
             const { data: profile } = await supabaseClient.from('anggota').select('*').eq('id', data.user.id).single();
-            currentUser = profile ? { ...profile, email: data.user.email } : { email: data.user.email, role: 'admin', id: session.user.id };
+            currentUser = profile ? { ...profile, email: data.user.email } : { email: data.user.email, role: 'admin', id: data.user.id };
             await window.dataSdk._refresh(); currentPage = 'beranda'; renderCurrentPage();
-            Notif.show(`Selamat Datang, ${currentUser.nama}`, 'success');
+            Notif.show(`Selamat Datang, ${currentUser.nama || 'Admin'}`, 'success');
           } catch (err) { Notif.show("Login Gagal: Username atau Password salah", 'error'); btn.textContent = 'Masuk'; btn.disabled = false; }
       }
       
@@ -2337,7 +2568,6 @@
           });
       }
 
-      // --- LISTENER UNTUK FORM ADMIN SIMULASI ---
       if (e.target.id === 'adminSimForm') {
           const perhitungan = window.adminHitungSimulasi();
           if (!perhitungan.isLayak) { Notif.show("Pengajuan tidak memenuhi syarat.", 'error'); return; }
@@ -2363,7 +2593,6 @@
                  if(error) throw error;
                  Notif.show("Pengajuan berhasil dibuat! Silakan buka menu 'Pengajuan' untuk menyetujui.", 'success');
                  
-                 // Reset form
                  document.getElementById('adminSimSelect').value = "";
                  window.adminSimChangeMember("");
 
@@ -2379,7 +2608,7 @@
 
       if (e.target.id === 'memberForm') {
          const btn = document.getElementById('submitBtn'); btn.disabled = true; btn.textContent = 'Menyimpan...';
-         const d = { nomor_anggota: document.getElementById('nomorAnggota').value, nama: document.getElementById('namaLengkap').value, jenis_kelamin: document.getElementById('jenisKelamin').value, alamat: document.getElementById('alamat').value, status: document.getElementById('statusKeanggotaan').value, simpanan_pokok: parseFloat(document.getElementById('simpananPokok').value)||0, simpanan_wajib: parseFloat(document.getElementById('simpananWajib').value)||0, simpanan_wajib_kredit: parseFloat(document.getElementById('simpananWajibKredit').value)||0, simpanan_hari_raya: parseFloat(document.getElementById('simpananHariRaya').value)||0, simpanan_rekreasi: parseFloat(document.getElementById('simpananRekreasi').value)||0, pinjaman: parseFloat(document.getElementById('pinjaman').value)||0, angsuran_dibayar: parseFloat(document.getElementById('angsuranDibayar').value)||0, role: 'anggota' };
+         const d = { nomor_anggota: document.getElementById('nomorAnggota').value, nama: document.getElementById('namaLengkap').value, jenis_kelamin: document.getElementById('jenisKelamin').value, alamat: document.getElementById('alamat').value, status: document.getElementById('statusKeanggotaan').value, simpanan_pokok: parseFloat(document.getElementById('simpananPokok').value)||0, simpanan_wajib: parseFloat(document.getElementById('simpananWajib').value)||0, simpanan_wajib_kredit: parseFloat(document.getElementById('simpananWajibKredit').value)||0, simpanan_hari_raya: parseFloat(document.getElementById('simpananHariRaya').value)||0, simpanan_rekreasi: parseFloat(document.getElementById('simpananRekreasi').value)||0, bonus: parseFloat(document.getElementById('bonusAnggota').value)||0, shu: parseFloat(document.getElementById('shuAnggota').value)||0, pinjaman: parseFloat(document.getElementById('pinjaman').value)||0, angsuran_dibayar: parseFloat(document.getElementById('angsuranDibayar').value)||0, role: 'anggota' };
          if (!editingMemberId) {
              d.username = document.getElementById('usernameAnggota').value; d.password = document.getElementById('passwordAnggota').value;
              await window.dataSdk.create(d);
